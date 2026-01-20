@@ -19,8 +19,10 @@ void showMenu() {
     cout << "12. Disconnect (remove connections)\n";
     cout << "13. View gas network\n";
     cout << "14. Topological sort\n";
-    cout << "15. Save to file\n";
-    cout << "16. Load from file\n";
+    cout << "15. Find shortest path\n";
+    cout << "16. Calculate maximum flow\n";
+    cout << "17. Save to file\n";
+    cout << "18. Load from file\n";
     cout << "0. Exit\n\n";
     cout << "Please select an action: ";
 }

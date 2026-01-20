@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "pipe.h"
 #include "cs.h"
 #include "connection.h"
@@ -8,7 +8,21 @@
 #include <string>
 #include <algorithm>
 #include <list>
+#include <queue>
+#include <limits>
 using namespace std;
+
+// Данные из таблицы 1.1
+struct PipeCapacity {
+    int diameter;
+    int minCapacity;  // млн. м³/сут
+    int maxCapacity;
+    double workingPressure;
+    double compressionRatio;
+};
+
+// Глобальный массив допустимых диаметров с производительностями
+extern const vector<PipeCapacity> PIPE_CAPACITIES;
 
 class PipelineSystem {
 private:
@@ -41,9 +55,9 @@ public:
     void viewNetwork();
     void topologicalSort();
     unordered_map<int, vector<int>> buildAdjacencyList() const;
-    bool hasCycleUtil(int v, unordered_map<int, bool>& visited, unordered_map<int, bool>& recStack,const unordered_map<int, vector<int>>& adjList) const;
+    bool hasCycleUtil(int v, unordered_map<int, bool>& visited, unordered_map<int, bool>& recStack, const unordered_map<int, vector<int>>& adjList) const;
     bool hasCycle(const unordered_map<int, vector<int>>& adjList) const;
-    void topologicalSortUtil(int v, unordered_map<int, bool>& visited,list<int>& stack,const unordered_map<int, vector<int>>& adjList) const;
+    void topologicalSortUtil(int v, unordered_map<int, bool>& visited, list<int>& stack, const unordered_map<int, vector<int>>& adjList) const;
 
     int findFreePipeByDiameter(int diameter);
 
@@ -55,9 +69,24 @@ public:
     void removeAllConnectionsWithCS(int csId);
     void removeConnectionsByPipe(int pipeId);
 
+    // НОВЫЕ МЕТОДЫ
+    void findShortestPath();
+    void calculateMaxFlow();
+
+private:
+    // Вспомогательные методы для новых функций
+    vector<vector<double>> buildWeightMatrix() const;
+    vector<int> dijkstra(int source, int target,
+        const vector<vector<double>>& weightMatrix,
+        vector<double>& distances) const;
+
+    vector<vector<int>> buildCapacityMatrix() const;
+    bool bfsForFlow(int source, int target,
+        const vector<vector<int>>& residualCapacity,
+        vector<int>& parent) const;
+    int fordFulkerson(int source, int target,
+        vector<vector<int>>& capacity) const;
 };
 
 void loadPipeFromFile(istream& in, Pipe& pipe);
 void loadCSFromFile(istream& in, CS& cs);
-
-extern const std::vector<int> ALLOWED_DIAMETERS;

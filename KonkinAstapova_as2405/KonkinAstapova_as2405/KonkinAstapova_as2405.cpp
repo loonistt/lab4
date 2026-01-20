@@ -43,8 +43,8 @@ int main(int argc, char* argv[])
         showMenu();
 
         int action;
-        cout << "Select action (0-16): ";
-        action = GetCorrectNumber<int>(0, 16);
+        cout << "Select action (0-18): "; 
+        action = GetCorrectNumber<int>(0, 18);
 
         switch (action) {
         case 0:
@@ -133,7 +133,15 @@ int main(int argc, char* argv[])
             system.topologicalSort();
             break;
 
-        case 15: {
+        case 15: 
+            system.findShortestPath();
+            break;
+
+        case 16: 
+            system.calculateMaxFlow();
+            break;
+
+        case 17: { 
             string filename;
             cout << "Enter filename to save data: ";
             INPUT_LINE(cin, filename);
@@ -141,7 +149,7 @@ int main(int argc, char* argv[])
             break;
         }
 
-        case 16: {
+        case 18: { 
             string filename;
             cout << "Enter filename to load data: ";
             INPUT_LINE(cin, filename);
@@ -156,4 +164,4 @@ int main(int argc, char* argv[])
     }
 
     return 0;
-} 
+}

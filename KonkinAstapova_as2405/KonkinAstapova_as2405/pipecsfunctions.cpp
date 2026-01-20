@@ -1,4 +1,4 @@
-#include "pipecsfunctions.h"
+﻿#include "pipecsfunctions.h"
 #include "logger.h"
 #include <fstream>
 #include <algorithm>
@@ -6,9 +6,44 @@
 #include <sstream>
 #include <stack>
 #include <queue>
+#include <limits>
 using namespace std;
 
-const std::vector<int> ALLOWED_DIAMETERS = { 500, 700, 1000, 1400 };
+// Константы из таблицы 1.1
+const vector<PipeCapacity> PIPE_CAPACITIES = {
+    {1420, 90, 100, 7.36, 1.475},
+    {1220, 50, 60, 7.36, 1.475},
+    {1020, 25, 35, 5.45, 1.475},
+    {720, 11, 13, 5.45, 1.475},
+    {530, 4, 6, 5.45, 1.475}
+};
+
+// Старый ALLOWED_DIAMETERS для обратной совместимости
+const vector<int> ALLOWED_DIAMETERS = { 500, 700, 1000, 1400 };
+
+// Вспомогательные функции
+int getPipeCapacity(int diameter) {
+    for (const auto& pc : PIPE_CAPACITIES) {
+        if (pc.diameter == diameter) {
+            return (pc.minCapacity + pc.maxCapacity) / 2;
+        }
+    }
+    return 0;
+}
+
+double calculateEdgeWeight(const Pipe& pipe) {
+    if (!pipe.getFixing()) {
+        return numeric_limits<double>::infinity();
+    }
+    return pipe.getLength();
+}
+
+int calculateEdgeCapacity(const Pipe& pipe) {
+    if (!pipe.getFixing()) {
+        return 0;
+    }
+    return getPipeCapacity(pipe.getDiameter());
+}
 
 void PipelineSystem::addPipe() {
     Pipe pipe;
@@ -320,7 +355,6 @@ unordered_map<int, vector<int>> PipelineSystem::buildAdjacencyList() const {
         int start = conn.getStartCS();
         int end = conn.getEndCS();
 
-
         if (stations.count(start) && stations.count(end)) {
             adjList[start].push_back(end);
         }
@@ -363,8 +397,8 @@ void PipelineSystem::connectCS() {
     }
 
     cout << "\nAllowed diameters: ";
-    for (int diam : ALLOWED_DIAMETERS) {
-        cout << diam << " ";
+    for (const auto& pc : PIPE_CAPACITIES) {
+        cout << pc.diameter << " ";
     }
     cout << "mm\n";
 
@@ -372,8 +406,8 @@ void PipelineSystem::connectCS() {
     int diameter = GetCorrectNumber<int>(0, 2000);
 
     bool validDiameter = false;
-    for (int allowed : ALLOWED_DIAMETERS) {
-        if (diameter == allowed) {
+    for (const auto& pc : PIPE_CAPACITIES) {
+        if (diameter == pc.diameter) {
             validDiameter = true;
             break;
         }
@@ -456,7 +490,7 @@ bool PipelineSystem::removeConnection(int startCS, int endCS) {
 
 void PipelineSystem::removeAllConnectionsWithCS(int csId) {
     connections.erase(
-        std::remove_if(connections.begin(), connections.end(),
+        remove_if(connections.begin(), connections.end(),
             [csId](const Connection& conn) {
                 return conn.getStartCS() == csId || conn.getEndCS() == csId;
             }),
@@ -481,7 +515,7 @@ void PipelineSystem::removeAllConnectionsWithCS(int csId) {
 
 void PipelineSystem::removeConnectionsByPipe(int pipeId) {
     connections.erase(
-        std::remove_if(connections.begin(), connections.end(),
+        remove_if(connections.begin(), connections.end(),
             [pipeId](const Connection& conn) {
                 return conn.getPipeId() == pipeId;
             }),
@@ -613,7 +647,7 @@ void PipelineSystem::disconnectByPipe() {
     else {
         cout << "Operation cancelled.\n\n";
     }
-}   
+}
 
 void PipelineSystem::viewNetwork() {
     if (connections.empty()) {
@@ -663,6 +697,7 @@ void PipelineSystem::viewNetwork() {
     }
     cout << endl;
 }
+
 bool PipelineSystem::hasCycleUtil(int v, unordered_map<int, bool>& visited,
     unordered_map<int, bool>& recStack,
     const unordered_map<int, vector<int>>& adjList) const {
@@ -706,7 +741,6 @@ bool PipelineSystem::hasCycle(const unordered_map<int, vector<int>>& adjList) co
 
     return false;
 }
-
 
 void PipelineSystem::topologicalSortUtil(int v, unordered_map<int, bool>& visited,
     list<int>& stack,
@@ -850,5 +884,320 @@ void PipelineSystem::loadFromFile(const string& filename) {
     }
     else {
         cout << "Error opening file for reading.\n\n";
+    }
+}
+
+// ================= НОВЫЕ МЕТОДЫ =================
+
+// Построение матрицы весов для кратчайшего пути
+vector<vector<double>> PipelineSystem::buildWeightMatrix() const {
+    int maxId = 0;
+    for (const auto& csPair : stations) {
+        maxId = max(maxId, csPair.first);
+    }
+
+    if (maxId == 0) return {};
+
+    vector<vector<double>> weights(maxId + 1,
+        vector<double>(maxId + 1,
+            numeric_limits<double>::infinity()));
+
+    for (const auto& conn : connections) {
+        int start = conn.getStartCS();
+        int end = conn.getEndCS();
+        int pipeId = conn.getPipeId();
+
+        if (start <= maxId && end <= maxId && pipes.count(pipeId)) {
+            weights[start][end] = calculateEdgeWeight(pipes.at(pipeId));
+        }
+    }
+
+    return weights;
+}
+
+// Построение матрицы пропускных способностей для максимального потока
+vector<vector<int>> PipelineSystem::buildCapacityMatrix() const {
+    int maxId = 0;
+    for (const auto& csPair : stations) {
+        maxId = max(maxId, csPair.first);
+    }
+
+    if (maxId == 0) return {};
+
+    vector<vector<int>> capacity(maxId + 1, vector<int>(maxId + 1, 0));
+
+    for (const auto& conn : connections) {
+        int start = conn.getStartCS();
+        int end = conn.getEndCS();
+        int pipeId = conn.getPipeId();
+
+        if (start <= maxId && end <= maxId && pipes.count(pipeId)) {
+            capacity[start][end] = calculateEdgeCapacity(pipes.at(pipeId));
+        }
+    }
+
+    return capacity;
+}
+
+// Алгоритм Дейкстры
+vector<int> PipelineSystem::dijkstra(int source, int target,
+    const vector<vector<double>>& weightMatrix,
+    vector<double>& distances) const {
+    int n = weightMatrix.size();
+    vector<bool> visited(n, false);
+    vector<int> previous(n, -1);
+
+    distances.assign(n, numeric_limits<double>::infinity());
+    distances[source] = 0;
+
+    for (int i = 0; i < n; ++i) {
+        int u = -1;
+        double minDist = numeric_limits<double>::infinity();
+
+        for (int v = 0; v < n; ++v) {
+            if (!visited[v] && distances[v] < minDist) {
+                minDist = distances[v];
+                u = v;
+            }
+        }
+
+        if (u == -1 || u == target) break;
+        visited[u] = true;
+
+        for (int v = 0; v < n; ++v) {
+            if (!visited[v] && weightMatrix[u][v] < numeric_limits<double>::infinity()) {
+                double alt = distances[u] + weightMatrix[u][v];
+                if (alt < distances[v]) {
+                    distances[v] = alt;
+                    previous[v] = u;
+                }
+            }
+        }
+    }
+
+    vector<int> path;
+    if (distances[target] < numeric_limits<double>::infinity()) {
+        for (int v = target; v != -1; v = previous[v]) {
+            path.push_back(v);
+        }
+        reverse(path.begin(), path.end());
+    }
+
+    return path;
+}
+
+// BFS для Форда-Фалкерсона
+bool PipelineSystem::bfsForFlow(int source, int target,
+    const vector<vector<int>>& residualCapacity,
+    vector<int>& parent) const {
+    int n = residualCapacity.size();
+    vector<bool> visited(n, false);
+    queue<int> q;
+
+    q.push(source);
+    visited[source] = true;
+    parent[source] = -1;
+
+    while (!q.empty()) {
+        int u = q.front();
+        q.pop();
+
+        for (int v = 0; v < n; ++v) {
+            if (!visited[v] && residualCapacity[u][v] > 0) {
+                q.push(v);
+                parent[v] = u;
+                visited[v] = true;
+
+                if (v == target) return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+// Алгоритм Форда-Фалкерсона
+int PipelineSystem::fordFulkerson(int source, int target,
+    vector<vector<int>>& capacity) const {
+    int n = capacity.size();
+    vector<vector<int>> residualCapacity = capacity;
+    vector<int> parent(n);
+    int maxFlow = 0;
+
+    while (bfsForFlow(source, target, residualCapacity, parent)) {
+        int pathFlow = numeric_limits<int>::max();
+
+        for (int v = target; v != source; v = parent[v]) {
+            int u = parent[v];
+            pathFlow = min(pathFlow, residualCapacity[u][v]);
+        }
+
+        for (int v = target; v != source; v = parent[v]) {
+            int u = parent[v];
+            residualCapacity[u][v] -= pathFlow;
+            residualCapacity[v][u] += pathFlow;
+        }
+
+        maxFlow += pathFlow;
+    }
+
+    return maxFlow;
+}
+
+// Кратчайший путь
+void PipelineSystem::findShortestPath() {
+    if (stations.size() < 2) {
+        cout << "Need at least 2 compressor stations.\n\n";
+        return;
+    }
+
+    cout << "Available compressor stations:\n";
+    for (const auto& cs_pair : stations) {
+        cout << "ID: " << cs_pair.first << " - " << cs_pair.second.getName() << endl;
+    }
+
+    int source, target;
+    cout << "\nEnter source CS ID: ";
+    source = GetCorrectNumber<int>(0, INT_MAX);
+    cout << "Enter target CS ID: ";
+    target = GetCorrectNumber<int>(0, INT_MAX);
+
+    if (!stations.count(source) || !stations.count(target)) {
+        cout << "Invalid CS IDs.\n\n";
+        return;
+    }
+
+    if (source == target) {
+        cout << "Source and target are the same.\n\n";
+        return;
+    }
+
+    auto weights = buildWeightMatrix();
+    int maxId = weights.size() - 1;
+
+    if (source > maxId || target > maxId) {
+        cout << "CS ID out of range.\n\n";
+        return;
+    }
+
+    vector<double> distances;
+    auto path = dijkstra(source, target, weights, distances);
+
+    if (path.empty()) {
+        cout << "No path exists from CS " << source << " to CS " << target << ".\n\n";
+    }
+    else {
+        cout << "\nShortest path from CS " << source << " to CS " << target << ":\n";
+        cout << "Total distance: " << distances[target] << " meters\n";
+        cout << "Path: ";
+
+        for (size_t i = 0; i < path.size(); ++i) {
+            cout << "CS " << path[i];
+            if (stations.count(path[i])) {
+                cout << " (" << stations.at(path[i]).getName() << ")";
+            }
+            if (i < path.size() - 1) {
+                cout << " -> ";
+            }
+        }
+        cout << "\n\n";
+
+        cout << "Path details:\n";
+        for (size_t i = 0; i < path.size() - 1; ++i) {
+            int u = path[i];
+            int v = path[i + 1];
+
+            for (const auto& conn : connections) {
+                if (conn.getStartCS() == u && conn.getEndCS() == v) {
+                    int pipeId = conn.getPipeId();
+                    if (pipes.count(pipeId)) {
+                        const Pipe& pipe = pipes.at(pipeId);
+                        cout << "  CS " << u << " -> CS " << v
+                            << ": Pipe ID " << pipeId
+                            << ", Length: " << pipe.getLength() << " m"
+                            << ", Diameter: " << pipe.getDiameter() << " mm"
+                            << ", Status: " << (pipe.getFixing() ? "Working" : "In repair")
+                            << "\n";
+                    }
+                    break;
+                }
+            }
+        }
+        cout << "\n";
+    }
+}
+
+// Максимальный поток
+void PipelineSystem::calculateMaxFlow() {
+    if (stations.size() < 2) {
+        cout << "Need at least 2 compressor stations.\n\n";
+        return;
+    }
+
+    cout << "Available compressor stations:\n";
+    for (const auto& cs_pair : stations) {
+        cout << "ID: " << cs_pair.first << " - " << cs_pair.second.getName() << endl;
+    }
+
+    int source, target;
+    cout << "\nEnter source (start) CS ID: ";
+    source = GetCorrectNumber<int>(0, INT_MAX);
+    cout << "Enter target (sink) CS ID: ";
+    target = GetCorrectNumber<int>(0, INT_MAX);
+
+    if (!stations.count(source) || !stations.count(target)) {
+        cout << "Invalid CS IDs.\n\n";
+        return;
+    }
+
+    if (source == target) {
+        cout << "Source and target must be different.\n\n";
+        return;
+    }
+
+    auto capacity = buildCapacityMatrix();
+    int maxId = capacity.size() - 1;
+
+    if (source > maxId || target > maxId) {
+        cout << "CS ID out of range.\n\n";
+        return;
+    }
+
+    auto residualCapacity = capacity;
+    int maxFlow = fordFulkerson(source, target, residualCapacity);
+
+    cout << "\nMaximum Flow Analysis:\n";
+    cout << "Source: CS " << source;
+    if (stations.count(source)) cout << " (" << stations.at(source).getName() << ")";
+    cout << "\n";
+
+    cout << "Sink: CS " << target;
+    if (stations.count(target)) cout << " (" << stations.at(target).getName() << ")";
+    cout << "\n";
+
+    cout << "Maximum flow: " << maxFlow << " million m³/day\n\n";
+
+    if (maxFlow == 0) {
+        cout << "No flow is possible. Possible reasons:\n";
+        cout << "1. No path exists between source and sink\n";
+        cout << "2. All pipes on the path are in repair\n";
+        cout << "3. Pipe diameters are not from allowed list\n";
+        cout << "\n";
+    }
+    else {
+        cout << "Pipe utilization in maximum flow:\n";
+        for (int u = 0; u <= maxId; ++u) {
+            for (int v = 0; v <= maxId; ++v) {
+                if (capacity[u][v] > 0) {
+                    int flow = capacity[u][v] - residualCapacity[u][v];
+                    if (flow > 0) {
+                        cout << "  CS " << u << " -> CS " << v
+                            << ": " << flow << " / " << capacity[u][v]
+                            << " million m³/day\n";
+                    }
+                }
+            }
+        }
+        cout << "\n";
     }
 }
